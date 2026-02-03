@@ -1,0 +1,971 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Square Clash - Dots & Boxes</title>
+    
+    <!-- Firebase App (the core Firebase SDK) -->
+    <script src="https://www.gstatic.com/firebasejs/9.6.1/firebase-app-compat.js"></script>
+    <!-- Firebase Realtime Database -->
+    <script src="https://www.gstatic.com/firebasejs/9.6.1/firebase-database-compat.js"></script>
+
+    <style>
+        /* --- CSS VARIABLES & THEMES --- */
+        :root {
+            --bg-color: #f4f4f9;
+            --panel-bg: #ffffff;
+            --text-color: #333333;
+            --grid-line: #e0e0e0;
+            --dot-color: #2c3e50;
+            --shadow: 0 4px 6px rgba(0,0,0,0.1);
+            --p1-color: #3498db; /* Blue */
+            --p2-color: #e74c3c; /* Red */
+            --p3-color: #2ecc71; /* Green */
+            --p4-color: #f1c40f; /* Yellow */
+            --accent: #6c5ce7;
+            --btn-text: #ffffff;
+        }
+
+        [data-theme="night"] {
+            --bg-color: #1a1a2e;
+            --panel-bg: #16213e;
+            --text-color: #e94560;
+            --text-color: #ecf0f1;
+            --grid-line: #30344c;
+            --dot-color: #ecf0f1;
+            --shadow: 0 4px 6px rgba(0,0,0,0.5);
+            --accent: #e94560;
+        }
+
+        /* --- GLOBAL STYLES --- */
+        * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-tap-highlight-color: transparent; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+        body { background-color: var(--bg-color); color: var(--text-color); transition: background 0.3s, color 0.3s; overflow: hidden; height: 100vh; display: flex; flex-direction: column; }
+        
+        /* --- UI COMPONENTS --- */
+        button {
+            background: var(--accent); color: var(--btn-text); border: none; padding: 12px 24px;
+            font-size: 1rem; border-radius: 8px; cursor: pointer; transition: transform 0.1s, opacity 0.2s;
+            margin: 5px; font-weight: bold; width: 100%; max-width: 300px;
+        }
+        button:active { transform: scale(0.96); }
+        button:disabled { opacity: 0.5; cursor: not-allowed; }
+        button.secondary { background: transparent; border: 2px solid var(--accent); color: var(--text-color); }
+        
+        input {
+            padding: 12px; border-radius: 8px; border: 2px solid var(--grid-line);
+            background: var(--bg-color); color: var(--text-color); font-size: 1rem;
+            width: 100%; max-width: 300px; margin-bottom: 15px; text-align: center;
+        }
+        input:focus { outline: none; border-color: var(--accent); }
+
+        .hidden { display: none !important; }
+        
+        /* --- SCREENS --- */
+        .screen {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            display: flex; flex-direction: column; align-items: center; justify-content: center;
+            padding: 20px; z-index: 10; background: var(--bg-color);
+        }
+
+        h1 { font-size: 2.5rem; margin-bottom: 20px; text-align: center; }
+        h2 { margin-bottom: 15px; font-size: 1.5rem; }
+        .logo { color: var(--accent); }
+
+        /* --- HEADER & THEME TOGGLE --- */
+        .top-bar {
+            position: absolute; top: 10px; right: 10px; z-index: 100;
+        }
+        .theme-btn {
+            background: none; font-size: 1.5rem; cursor: pointer; padding: 5px; width: auto; color: var(--text-color);
+        }
+
+        /* --- GAME UI --- */
+        #game-screen { justify-content: flex-start; padding-top: 60px; }
+        
+        .score-board {
+            display: flex; gap: 15px; margin-bottom: 15px; width: 100%; max-width: 500px;
+            justify-content: center; flex-wrap: wrap;
+        }
+        .player-badge {
+            padding: 8px 15px; border-radius: 20px; background: var(--panel-bg);
+            box-shadow: var(--shadow); font-size: 0.9rem; border: 2px solid transparent;
+            display: flex; align-items: center; gap: 8px; transition: 0.3s;
+        }
+        .player-badge.active { transform: scale(1.1); border-color: var(--text-color); }
+        .color-dot { width: 12px; height: 12px; border-radius: 50%; display: inline-block; }
+
+        canvas {
+            background: var(--panel-bg); border-radius: 12px; box-shadow: var(--shadow);
+            touch-action: none; cursor: crosshair; margin: 10px auto;
+        }
+
+        .status-msg { margin-top: 10px; font-weight: bold; color: var(--accent); height: 24px; }
+        .room-info { position: absolute; top: 10px; left: 10px; font-size: 0.8rem; opacity: 0.7; }
+
+        /* --- MODE SELECTORS --- */
+        .mode-group { display: flex; gap: 10px; margin-bottom: 15px; }
+        .toggle-btn { opacity: 0.5; border: 2px solid var(--grid-line); background: transparent; color: var(--text-color);}
+        .toggle-btn.selected { opacity: 1; border-color: var(--accent); background: var(--accent); color: white; }
+
+        /* --- TOAST --- */
+        #toast {
+            position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%);
+            background: #333; color: #fff; padding: 10px 20px; border-radius: 20px;
+            opacity: 0; transition: opacity 0.3s; pointer-events: none; z-index: 1000;
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Header -->
+    <div class="top-bar">
+        <button class="theme-btn" id="theme-toggle" onclick="toggleTheme()">☀️</button>
+    </div>
+    <div id="toast"></div>
+
+    <!-- 1. NAME ENTRY SCREEN -->
+    <div id="screen-login" class="screen">
+        <h1 class="logo">Square Clash</h1>
+        <p style="margin-bottom: 20px;">Enter your name to start</p>
+        <input type="text" id="inp-player-name" placeholder="Your Name (e.g. Melie)" maxlength="12">
+        <button onclick="submitName()">ENTER GAME</button>
+    </div>
+
+    <!-- 2. MAIN MENU -->
+    <div id="screen-menu" class="screen hidden">
+        <h1>Square Clash</h1>
+        <button onclick="showScreen('screen-offline-setup')">OFFLINE (Local)</button>
+        <button onclick="showScreen('screen-online-lobby')">ONLINE (Multiplayer)</button>
+    </div>
+
+    <!-- 3. OFFLINE SETUP -->
+    <div id="screen-offline-setup" class="screen hidden">
+        <h2>Offline Setup</h2>
+        <div style="margin-bottom: 10px;">Players</div>
+        <div class="mode-group">
+            <button class="toggle-btn selected" id="btn-p2" onclick="setPlayerCount(2)">2</button>
+            <button class="toggle-btn" id="btn-p3" onclick="setPlayerCount(3)">3</button>
+            <button class="toggle-btn" id="btn-p4" onclick="setPlayerCount(4)">4</button>
+        </div>
+        
+        <div style="margin-bottom: 10px;">AI Opponent</div>
+        <div class="mode-group">
+            <button class="toggle-btn" id="btn-ai-off" onclick="setAI(false)">OFF</button>
+            <button class="toggle-btn selected" id="btn-ai-on" onclick="setAI(true)">ON</button>
+        </div>
+
+        <button onclick="startOfflineGame()">PLAY NOW</button>
+        <button class="secondary" onclick="showScreen('screen-menu')">BACK</button>
+    </div>
+
+    <!-- 4. ONLINE LOBBY -->
+    <div id="screen-online-lobby" class="screen hidden">
+        <h2>Online Multiplayer</h2>
+        <p style="font-size: 0.8rem; margin-bottom: 20px;">Powered by Firebase</p>
+        
+        <button onclick="createRoom()">CREATE ROOM</button>
+        
+        <div style="width: 100%; border-top: 1px solid var(--grid-line); margin: 20px 0;"></div>
+        
+        <input type="text" id="inp-room-code" placeholder="Enter Room Code" style="text-transform: uppercase;">
+        <button class="secondary" onclick="joinRoom()">JOIN ROOM</button>
+        <button class="secondary" style="margin-top:20px; border:none;" onclick="showScreen('screen-menu')">BACK</button>
+    </div>
+
+    <!-- 5. ONLINE WAITING -->
+    <div id="screen-waiting" class="screen hidden">
+        <h2>Waiting for players...</h2>
+        <h1 id="display-room-code" style="letter-spacing: 5px; color: var(--accent);">CODE</h1>
+        <p>Share this code with friends</p>
+        <div id="lobby-player-list" style="margin-top: 20px; font-weight: bold;"></div>
+        <button class="secondary" style="margin-top: 30px;" onclick="leaveRoom()">LEAVE</button>
+    </div>
+
+    <!-- 6. GAME SCREEN -->
+    <div id="screen-game" class="screen hidden">
+        <div class="room-info" id="game-room-id"></div>
+        <div class="score-board" id="scoreboard"></div>
+        <canvas id="gameCanvas"></canvas>
+        <div class="status-msg" id="status-msg">Player 1's Turn</div>
+        <button class="secondary" style="margin-top: 10px; padding: 8px 16px; font-size: 0.8rem; width: auto;" onclick="confirmQuit()">QUIT</button>
+    </div>
+
+    <!-- 7. GAME OVER -->
+    <div id="screen-result" class="screen hidden">
+        <h1>GAME OVER</h1>
+        <h2 id="winner-text">Player 1 Wins!</h2>
+        <div id="final-scores" style="margin-bottom: 20px;"></div>
+        <button onclick="location.reload()">PLAY AGAIN</button>
+    </div>
+
+    <script>
+        /**
+         * SQUARE CLASH - Single File Implementation
+         * Architecture: State Machine handling Screens -> Game Logic -> Canvas Render
+         */
+
+        // --- CONFIGURATION & CONSTANTS ---
+        // ⚠️ REPLACE WITH YOUR FIREBASE CONFIGURATION
+        const firebaseConfig = {
+            apiKey: "YOUR_API_KEY",
+            authDomain: "YOUR_PROJECT.firebaseapp.com",
+            databaseURL: "https://YOUR_PROJECT-default-rtdb.firebaseio.com",
+            projectId: "YOUR_PROJECT",
+            storageBucket: "YOUR_PROJECT.appspot.com",
+            messagingSenderId: "SENDER_ID",
+            appId: "APP_ID"
+        };
+        
+        // Colors for P1, P2, P3, P4
+        const COLORS = ['#3498db', '#e74c3c', '#2ecc71', '#f1c40f'];
+        const BG_COLORS = ['rgba(52, 152, 219, 0.2)', 'rgba(231, 76, 60, 0.2)', 'rgba(46, 204, 113, 0.2)', 'rgba(241, 196, 15, 0.2)'];
+        const GRID_SIZE = 5; // 5x5 Boxes (6x6 Dots)
+        const DOT_RADIUS = 6;
+        const LINE_TOLERANCE = 15; // Hit detection radius
+
+        // --- GLOBAL STATE ---
+        let app = null;
+        let db = null;
+        let myName = "";
+        let isOnline = false;
+        let isNight = false;
+        
+        // Game State
+        let gameState = {
+            players: [], // { name, colorId, score }
+            turn: 0,
+            hLines: [], // Horizontal lines status (0: empty, 1: taken)
+            vLines: [], // Vertical lines status
+            boxes: [],  // Box owners (-1: none, 0-3: player index)
+            active: false,
+            winner: null
+        };
+
+        // Offline Settings
+        let offlineSetup = { count: 2, ai: true };
+        
+        // Online State
+        let currentRoomId = null;
+        let myPlayerIndex = -1;
+        let roomRef = null;
+
+        // Canvas Vars
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        let spacing = 50;
+        let offsetX = 20;
+        let offsetY = 20;
+
+        // --- INITIALIZATION ---
+
+        window.onload = () => {
+            // Load Theme
+            const savedTheme = localStorage.getItem('sq_theme');
+            if (savedTheme === 'night') {
+                isNight = true;
+                document.body.setAttribute('data-theme', 'night');
+                document.getElementById('theme-toggle').innerText = '🌙';
+            }
+
+            // Load Name
+            const savedName = localStorage.getItem('sq_name');
+            if (savedName) document.getElementById('inp-player-name').value = savedName;
+
+            // Initialize Firebase (Safely)
+            if (firebaseConfig.apiKey !== "YOUR_API_KEY") {
+                app = firebase.initializeApp(firebaseConfig);
+                db = firebase.database();
+            } else {
+                console.warn("Firebase not configured. Online mode will not work.");
+            }
+
+            // Canvas Listeners
+            canvas.addEventListener('mousedown', handleInput);
+            canvas.addEventListener('touchstart', (e) => {
+                e.preventDefault(); // Prevent scrolling
+                const touch = e.touches[0];
+                const mouseEvent = new MouseEvent("mousedown", {
+                    clientX: touch.clientX,
+                    clientY: touch.clientY
+                });
+                canvas.dispatchEvent(mouseEvent);
+            }, { passive: false });
+            
+            window.addEventListener('resize', resizeCanvas);
+        };
+
+        // --- UI NAVIGATION ---
+
+        function showScreen(id) {
+            document.querySelectorAll('.screen').forEach(s => s.classList.add('hidden'));
+            document.getElementById(id).classList.remove('hidden');
+        }
+
+        function toggleTheme() {
+            isNight = !isNight;
+            document.body.setAttribute('data-theme', isNight ? 'night' : 'day');
+            document.getElementById('theme-toggle').innerText = isNight ? '🌙' : '☀️';
+            localStorage.setItem('sq_theme', isNight ? 'night' : 'day');
+            if (gameState.active) drawBoard();
+        }
+
+        function showToast(msg) {
+            const t = document.getElementById('toast');
+            t.innerText = msg;
+            t.style.opacity = 1;
+            setTimeout(() => t.style.opacity = 0, 3000);
+        }
+
+        function submitName() {
+            const inp = document.getElementById('inp-player-name');
+            let name = inp.value.trim().replace(/[^a-zA-Z0-9]/g, ''); // AlphaNumeric only
+            if (name.length < 1 || name.length > 12) {
+                showToast("Name must be 1-12 letters/numbers");
+                return;
+            }
+            myName = name;
+            localStorage.setItem('sq_name', name);
+            showScreen('screen-menu');
+        }
+
+        // --- OFFLINE SETUP HELPERS ---
+
+        function setPlayerCount(n) {
+            offlineSetup.count = n;
+            [2,3,4].forEach(i => document.getElementById(`btn-p${i}`).classList.remove('selected'));
+            document.getElementById(`btn-p${n}`).classList.add('selected');
+        }
+
+        function setAI(enabled) {
+            offlineSetup.ai = enabled;
+            document.getElementById('btn-ai-on').classList.toggle('selected', enabled);
+            document.getElementById('btn-ai-off').classList.toggle('selected', !enabled);
+        }
+
+        // --- GAME LOGIC (CORE) ---
+
+        function initGameData(playerNames, online = false) {
+            const rows = GRID_SIZE;
+            const cols = GRID_SIZE;
+            
+            gameState = {
+                rows, cols,
+                players: playerNames.map((n, i) => ({ name: n, color: COLORS[i], score: 0, id: i })),
+                turn: 0,
+                hLines: Array(rows + 1).fill().map(() => Array(cols).fill(0)), // (R+1) x C
+                vLines: Array(rows).fill().map(() => Array(cols + 1).fill(0)), // R x (C+1)
+                boxes: Array(rows).fill().map(() => Array(cols).fill(-1)),
+                active: true,
+                totalBoxes: rows * cols,
+                filledBoxes: 0
+            };
+            isOnline = online;
+            
+            setupCanvas();
+            renderScoreboard();
+            drawBoard();
+
+            // If offline and AI is first (shouldn't happen logic wise but safe check)
+            if (!isOnline && offlineSetup.ai && gameState.turn === gameState.players.length - 1) {
+                setTimeout(aiMove, 1000);
+            }
+        }
+
+        function setupCanvas() {
+            const container = document.getElementById('screen-game');
+            const maxWidth = Math.min(container.clientWidth - 40, 600);
+            const gridSize = GRID_SIZE;
+            
+            // Calculate spacing based on width
+            spacing = Math.floor(maxWidth / (gridSize + 1));
+            const canvasSize = spacing * (gridSize + 1);
+            
+            canvas.width = canvasSize;
+            canvas.height = canvasSize;
+            
+            offsetX = spacing / 2;
+            offsetY = spacing / 2;
+        }
+
+        function resizeCanvas() {
+            if (gameState.active) {
+                setupCanvas();
+                drawBoard();
+            }
+        }
+
+        function handleInput(e) {
+            if (!gameState.active) return;
+            
+            // Turn Check
+            if (isOnline && gameState.turn !== myPlayerIndex) {
+                showToast("Not your turn!");
+                return;
+            }
+            
+            // AI Turn Check (Offline)
+            if (!isOnline && offlineSetup.ai && gameState.turn === gameState.players.length - 1) return;
+
+            const rect = canvas.getBoundingClientRect();
+            const x = e.clientX - rect.left;
+            const y = e.clientY - rect.top;
+
+            // Determine closest line
+            // Grid Coords
+            let col = Math.round((x - offsetX) / spacing);
+            let row = Math.round((y - offsetY) / spacing);
+            
+            // Snap to grid
+            const gridX = col * spacing + offsetX;
+            const gridY = row * spacing + offsetY;
+
+            // Distances
+            const dx = x - gridX;
+            const dy = y - gridY;
+
+            let move = null; // { type: 'h'|'v', r, c }
+
+            // Logic to find if click is near horizontal or vertical line
+            if (Math.abs(dx) < spacing / 2 && Math.abs(dy) < LINE_TOLERANCE) {
+                // Horizontal candidate (row, col) to (row, col+1) is not quite right
+                // It's a line at 'row' between 'col' and 'col-1'?
+                // Let's analyze: hLines[r][c] is line from dot(r,c) to dot(r,c+1)
+                // The click is at gridY (row) and x somewhere between cols.
+                
+                let c = Math.floor((x - offsetX) / spacing);
+                let r = Math.round((y - offsetY) / spacing);
+                
+                if (c >= 0 && c < gameState.cols && r >= 0 && r <= gameState.rows) {
+                     move = { type: 'h', r: r, c: c };
+                }
+            } else if (Math.abs(dy) < spacing / 2 && Math.abs(dx) < LINE_TOLERANCE) {
+                // Vertical candidate
+                let c = Math.round((x - offsetX) / spacing);
+                let r = Math.floor((y - offsetY) / spacing);
+                
+                if (r >= 0 && r < gameState.rows && c >= 0 && c <= gameState.cols) {
+                    move = { type: 'v', r: r, c: c };
+                }
+            }
+
+            if (move) processMove(move);
+        }
+
+        function processMove(move) {
+            // Check if line taken
+            let taken = false;
+            if (move.type === 'h') taken = gameState.hLines[move.r][move.c] !== 0;
+            else taken = gameState.vLines[move.r][move.c] !== 0;
+
+            if (taken) return;
+
+            // Update State
+            if (isOnline) {
+                // Send move to Firebase
+                if(!db) return;
+                const movePath = `/rooms/${currentRoomId}/moves`;
+                firebase.database().ref(movePath).push({
+                    player: myPlayerIndex,
+                    type: move.type,
+                    r: move.r,
+                    c: move.c
+                });
+            } else {
+                applyMove(move, gameState.turn);
+            }
+        }
+
+        function applyMove(move, playerIdx) {
+            // Mark line
+            if (move.type === 'h') gameState.hLines[move.r][move.c] = 1;
+            else gameState.vLines[move.r][move.c] = 1;
+
+            // Check Boxes
+            const boxesCompleted = checkBoxCompletion(move, playerIdx);
+            
+            // Score & Turn Logic
+            if (boxesCompleted > 0) {
+                gameState.players[playerIdx].score += boxesCompleted;
+                gameState.filledBoxes += boxesCompleted;
+                // Keep turn
+            } else {
+                gameState.turn = (gameState.turn + 1) % gameState.players.length;
+            }
+
+            // Sync to Firebase if host? No, Firebase listeners handle state application.
+            // For offline, we just update UI.
+            if (!isOnline) {
+                renderScoreboard();
+                drawBoard();
+                checkGameOver();
+                
+                // Trigger AI if it's AI turn and game active
+                if (gameState.active && offlineSetup.ai && gameState.turn === gameState.players.length - 1) {
+                    setTimeout(aiMove, 600);
+                }
+            } else {
+                // Online sync logic handled in listeners
+            }
+        }
+
+        function checkBoxCompletion(lastMove, playerIdx) {
+            let count = 0;
+            const { r, c, type } = lastMove;
+
+            // Helper to check specific box (r, c)
+            const isBoxFull = (br, bc) => {
+                if (br < 0 || bc < 0 || br >= gameState.rows || bc >= gameState.cols) return false;
+                // Top: hLines[br][bc], Bot: hLines[br+1][bc]
+                // Left: vLines[br][bc], Right: vLines[br][bc+1]
+                return (gameState.hLines[br][bc] && gameState.hLines[br+1][bc] &&
+                        gameState.vLines[br][bc] && gameState.vLines[br][bc+1]);
+            };
+
+            if (type === 'h') {
+                // Check box above (r-1, c) and below (r, c)
+                if (isBoxFull(r - 1, c)) { gameState.boxes[r-1][c] = playerIdx; count++; }
+                if (isBoxFull(r, c))     { gameState.boxes[r][c] = playerIdx; count++; }
+            } else {
+                // Check box left (r, c-1) and right (r, c)
+                if (isBoxFull(r, c - 1)) { gameState.boxes[r][c-1] = playerIdx; count++; }
+                if (isBoxFull(r, c))     { gameState.boxes[r][c] = playerIdx; count++; }
+            }
+            return count;
+        }
+
+        function checkGameOver() {
+            if (gameState.filledBoxes === gameState.totalBoxes) {
+                gameState.active = false;
+                setTimeout(showResults, 1000);
+            }
+        }
+
+        // --- DRAWING ---
+
+        function drawBoard() {
+            // Clear
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            
+            // 1. Draw Boxes
+            for (let r = 0; r < gameState.rows; r++) {
+                for (let c = 0; c < gameState.cols; c++) {
+                    const owner = gameState.boxes[r][c];
+                    if (owner !== -1) {
+                        ctx.fillStyle = BG_COLORS[owner];
+                        ctx.fillRect(
+                            c * spacing + offsetX, 
+                            r * spacing + offsetY, 
+                            spacing, spacing
+                        );
+                        // Optional: Draw Initial
+                        ctx.fillStyle = COLORS[owner];
+                        ctx.font = `${spacing/2}px Arial`;
+                        ctx.textAlign = 'center';
+                        ctx.textBaseline = 'middle';
+                        // ctx.fillText(gameState.players[owner].name[0], c * spacing + offsetX + spacing/2, r * spacing + offsetY + spacing/2);
+                    }
+                }
+            }
+
+            // 2. Draw Grid Lines (Background grid)
+            ctx.lineWidth = 2;
+            const computedStyle = getComputedStyle(document.body);
+            const gridColor = computedStyle.getPropertyValue('--grid-line').trim();
+            const dotColor = computedStyle.getPropertyValue('--dot-color').trim();
+
+            // 3. Draw Active Lines
+            ctx.lineCap = 'round';
+            for (let r = 0; r <= gameState.rows; r++) {
+                for (let c = 0; c < gameState.cols; c++) {
+                    if (gameState.hLines[r][c]) {
+                        ctx.strokeStyle = '#555'; // or player color? Standard is usually neutral or last player.
+                        // Let's make drawn lines darker
+                        ctx.strokeStyle = isNight ? '#fff' : '#000';
+                        ctx.lineWidth = 4;
+                        ctx.beginPath();
+                        ctx.moveTo(c * spacing + offsetX, r * spacing + offsetY);
+                        ctx.lineTo((c + 1) * spacing + offsetX, r * spacing + offsetY);
+                        ctx.stroke();
+                    } else {
+                        // Faint guide?
+                        ctx.strokeStyle = gridColor;
+                        ctx.lineWidth = 1;
+                        ctx.beginPath();
+                        ctx.moveTo(c * spacing + offsetX + 5, r * spacing + offsetY);
+                        ctx.lineTo((c + 1) * spacing + offsetX - 5, r * spacing + offsetY);
+                        ctx.stroke();
+                    }
+                }
+            }
+            for (let r = 0; r < gameState.rows; r++) {
+                for (let c = 0; c <= gameState.cols; c++) {
+                    if (gameState.vLines[r][c]) {
+                        ctx.strokeStyle = isNight ? '#fff' : '#000';
+                        ctx.lineWidth = 4;
+                        ctx.beginPath();
+                        ctx.moveTo(c * spacing + offsetX, r * spacing + offsetY);
+                        ctx.lineTo(c * spacing + offsetX, (r + 1) * spacing + offsetY);
+                        ctx.stroke();
+                    } else {
+                         ctx.strokeStyle = gridColor;
+                        ctx.lineWidth = 1;
+                        ctx.beginPath();
+                        ctx.moveTo(c * spacing + offsetX, r * spacing + offsetY + 5);
+                        ctx.lineTo(c * spacing + offsetX, (r + 1) * spacing + offsetY - 5);
+                        ctx.stroke();
+                    }
+                }
+            }
+
+            // 4. Draw Dots
+            ctx.fillStyle = dotColor;
+            for (let r = 0; r <= gameState.rows; r++) {
+                for (let c = 0; c <= gameState.cols; c++) {
+                    ctx.beginPath();
+                    ctx.arc(c * spacing + offsetX, r * spacing + offsetY, DOT_RADIUS, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+            }
+        }
+
+        function renderScoreboard() {
+            const sb = document.getElementById('scoreboard');
+            sb.innerHTML = '';
+            
+            gameState.players.forEach((p, i) => {
+                const badge = document.createElement('div');
+                badge.className = `player-badge ${gameState.turn === i ? 'active' : ''}`;
+                // badge.style.border = gameState.turn === i ? `2px solid ${p.color}` : '2px solid transparent';
+                
+                badge.innerHTML = `
+                    <span class="color-dot" style="background:${p.color}"></span>
+                    <span>${p.name}</span>
+                    <span style="font-weight:bold">${p.score}</span>
+                `;
+                sb.appendChild(badge);
+            });
+
+            const status = document.getElementById('status-msg');
+            if (isOnline) {
+                status.innerText = gameState.turn === myPlayerIndex ? "YOUR TURN" : `${gameState.players[gameState.turn].name}'s Turn`;
+                status.style.color = gameState.turn === myPlayerIndex ? COLORS[myPlayerIndex] : 'var(--text-color)';
+            } else {
+                status.innerText = `${gameState.players[gameState.turn].name}'s Turn`;
+                status.style.color = COLORS[gameState.turn];
+            }
+        }
+
+        function showResults() {
+            showScreen('screen-result');
+            // Sort by score
+            const sorted = [...gameState.players].sort((a, b) => b.score - a.score);
+            const winner = sorted[0];
+            const isDraw = sorted.length > 1 && sorted[0].score === sorted[1].score;
+            
+            document.getElementById('winner-text').innerText = isDraw ? "It's a Draw!" : `${winner.name} Wins!`;
+            
+            const list = document.getElementById('final-scores');
+            list.innerHTML = sorted.map(p => `
+                <div style="font-size:1.2rem; margin:5px;">
+                    <span style="color:${p.color}">●</span> ${p.name}: <b>${p.score}</b>
+                </div>
+            `).join('');
+        }
+
+        // --- AI LOGIC ---
+
+        function aiMove() {
+            if (!gameState.active) return;
+
+            // 1. Find a move that completes a box
+            let bestMove = findBoxCompleter();
+            
+            // 2. If no box, find a safe move (doesn't give away a box)
+            if (!bestMove) bestMove = findSafeMove();
+
+            // 3. If no safe move, pick random available
+            if (!bestMove) bestMove = findRandomMove();
+
+            if (bestMove) {
+                processMove(bestMove);
+            }
+        }
+
+        function getAvailableMoves() {
+            let moves = [];
+            // Horizontal
+            for(let r=0; r<=gameState.rows; r++) {
+                for(let c=0; c<gameState.cols; c++) {
+                    if(gameState.hLines[r][c] === 0) moves.push({type:'h', r, c});
+                }
+            }
+            // Vertical
+            for(let r=0; r<gameState.rows; r++) {
+                for(let c=0; c<=gameState.cols; c++) {
+                    if(gameState.vLines[r][c] === 0) moves.push({type:'v', r, c});
+                }
+            }
+            return moves;
+        }
+
+        function findBoxCompleter() {
+            const moves = getAvailableMoves();
+            for(let m of moves) {
+                // Check if this move completes a box without modifying state permanently yet
+                // Simulate state check
+                if (simCheckBox(m)) return m;
+            }
+            return null;
+        }
+
+        function simCheckBox(m) {
+            // Returns true if move m completes any box
+            const {r,c,type} = m;
+            let count = 0;
+            const isFull = (lines) => lines.t && lines.b && lines.l && lines.r;
+
+            // We need to know the state of surrounding lines
+            // This is a simplified check based on current board state
+            if (type === 'h') {
+                // Check Top Box (r-1, c)
+                if (r > 0) {
+                    if (gameState.hLines[r-1][c] && gameState.vLines[r-1][c] && gameState.vLines[r-1][c+1]) count++;
+                }
+                // Check Bottom Box (r, c)
+                if (r < gameState.rows) {
+                    if (gameState.hLines[r+1][c] && gameState.vLines[r][c] && gameState.vLines[r][c+1]) count++;
+                }
+            } else {
+                // Check Left Box (r, c-1)
+                if (c > 0) {
+                    if (gameState.hLines[r][c-1] && gameState.hLines[r+1][c-1] && gameState.vLines[r][c-1]) count++;
+                }
+                // Check Right Box (r, c)
+                if (c < gameState.cols) {
+                    if (gameState.hLines[r][c] && gameState.hLines[r+1][c] && gameState.vLines[r][c+1]) count++;
+                }
+            }
+            return count > 0;
+        }
+
+        function findSafeMove() {
+            const moves = getAvailableMoves();
+            // Shuffle moves for randomness
+            moves.sort(() => Math.random() - 0.5);
+
+            for (let m of moves) {
+                if (isSafe(m)) return m;
+            }
+            return null;
+        }
+
+        function isSafe(m) {
+            // A move is safe if it doesn't make a box have 3 sides filled (giving the 4th to opponent)
+            // Simplified logic: Check the boxes this line touches.
+            // If a box has 0 or 1 lines currently, adding one makes it 1 or 2. Safe.
+            // If a box has 2 lines, adding one makes it 3. UNSAFE.
+            
+            const {r, c, type} = m;
+            
+            const countLines = (br, bc) => {
+                if (br < 0 || bc < 0 || br >= gameState.rows || bc >= gameState.cols) return 0;
+                let cnt = 0;
+                if(gameState.hLines[br][bc]) cnt++;
+                if(gameState.hLines[br+1][bc]) cnt++;
+                if(gameState.vLines[br][bc]) cnt++;
+                if(gameState.vLines[br][bc+1]) cnt++;
+                return cnt;
+            };
+
+            let safe = true;
+            if (type === 'h') {
+                if (r > 0 && countLines(r-1, c) === 2) safe = false;
+                if (r < gameState.rows && countLines(r, c) === 2) safe = false;
+            } else {
+                if (c > 0 && countLines(r, c-1) === 2) safe = false;
+                if (c < gameState.cols && countLines(r, c) === 2) safe = false;
+            }
+            return safe;
+        }
+
+        function findRandomMove() {
+            const moves = getAvailableMoves();
+            if (moves.length === 0) return null;
+            return moves[Math.floor(Math.random() * moves.length)];
+        }
+
+        // --- OFFLINE MANAGER ---
+
+        function startOfflineGame() {
+            let names = [];
+            for (let i = 1; i <= offlineSetup.count; i++) {
+                if (i === 1) names.push(myName || "Player 1");
+                else if (i === offlineSetup.count && offlineSetup.ai) names.push("AI Bot");
+                else names.push(`Player ${i}`);
+            }
+            showScreen('screen-game');
+            initGameData(names, false);
+        }
+
+        function confirmQuit() {
+            if (confirm("Quit game?")) {
+                if (isOnline) leaveRoom();
+                showScreen('screen-menu');
+            }
+        }
+
+        // --- ONLINE MULTIPLAYER (FIREBASE) ---
+
+        function createRoom() {
+            if (!db) { showToast("Online config missing"); return; }
+            const code = Math.random().toString(36).substring(2, 8).toUpperCase();
+            currentRoomId = code;
+            myPlayerIndex = 0;
+
+            const roomData = {
+                id: code,
+                status: 'waiting',
+                players: {
+                    0: { name: myName, id: 0 }
+                },
+                turn: 0
+            };
+
+            db.ref('rooms/' + code).set(roomData)
+                .then(() => {
+                    setupLobbyUI();
+                });
+        }
+
+        function joinRoom() {
+            if (!db) { showToast("Online config missing"); return; }
+            const code = document.getElementById('inp-room-code').value.trim().toUpperCase();
+            if (code.length < 2) return;
+
+            db.ref('rooms/' + code).get().then(snapshot => {
+                if (snapshot.exists()) {
+                    const data = snapshot.val();
+                    if (data.status !== 'waiting') {
+                        showToast("Game already started");
+                        return;
+                    }
+                    const players = data.players || [];
+                    const pCount = Object.keys(players).length;
+                    
+                    if (pCount >= 4) {
+                        showToast("Room is full");
+                        return;
+                    }
+
+                    myPlayerIndex = pCount;
+                    currentRoomId = code;
+
+                    // Add self
+                    db.ref(`rooms/${code}/players/${myPlayerIndex}`).set({
+                        name: myName,
+                        id: myPlayerIndex
+                    }).then(() => {
+                        setupLobbyUI();
+                    });
+
+                } else {
+                    showToast("Room not found");
+                }
+            });
+        }
+
+        function setupLobbyUI() {
+            showScreen('screen-waiting');
+            document.getElementById('display-room-code').innerText = currentRoomId;
+            
+            // Listen for players
+            const playersRef = db.ref(`rooms/${currentRoomId}/players`);
+            playersRef.on('value', snap => {
+                const players = snap.val();
+                if (!players) return;
+                const list = document.getElementById('lobby-player-list');
+                list.innerHTML = Object.values(players).map(p => `<div>${p.name}</div>`).join('');
+                
+                // If Host, show Start button if > 1 player
+                if (myPlayerIndex === 0) {
+                    let btn = document.getElementById('btn-start-online');
+                    if (Object.keys(players).length > 1) {
+                         if (!btn) {
+                             btn = document.createElement('button');
+                             btn.id = 'btn-start-online';
+                             btn.innerText = "START GAME";
+                             btn.onclick = startOnlineGame;
+                             document.getElementById('screen-waiting').appendChild(btn);
+                         }
+                    } else if (btn) {
+                        btn.remove();
+                    }
+                }
+            });
+
+            // Listen for game start
+            db.ref(`rooms/${currentRoomId}/status`).on('value', snap => {
+                if (snap.val() === 'playing') {
+                    // Initialize Game
+                    db.ref(`rooms/${currentRoomId}/players`).get().then(pSnap => {
+                         const pData = pSnap.val();
+                         const names = Object.values(pData).map(p => p.name);
+                         showScreen('screen-game');
+                         document.getElementById('game-room-id').innerText = "Room: " + currentRoomId;
+                         initGameData(names, true);
+                         listenForMoves();
+                    });
+                } else if (snap.val() === null) {
+                    // Room deleted
+                    leaveRoom();
+                }
+            });
+        }
+
+        function startOnlineGame() {
+            db.ref(`rooms/${currentRoomId}`).update({ status: 'playing' });
+        }
+
+        function listenForMoves() {
+            // Listen for new moves added to the list
+            const movesRef = db.ref(`rooms/${currentRoomId}/moves`);
+            movesRef.on('child_added', snapshot => {
+                const move = snapshot.val();
+                // Apply move locally
+                // We trust the server/sequence. 
+                // In a robust app, we'd validate, but here we just reflect.
+                // Ensure we don't apply our own move twice if we did optimistic UI (we aren't here)
+                
+                // Check if move already applied (simple check)
+                let isApplied = false;
+                if (move.type === 'h' && gameState.hLines[move.r][move.c]) isApplied = true;
+                if (move.type === 'v' && gameState.vLines[move.r][move.c]) isApplied = true;
+
+                if (!isApplied) {
+                    applyMove(move, gameState.turn);
+                    // Sync UI
+                    renderScoreboard();
+                    drawBoard();
+                    checkGameOver();
+                }
+            });
+        }
+
+        function leaveRoom() {
+            if (currentRoomId) {
+                // Detach listeners
+                db.ref(`rooms/${currentRoomId}`).off();
+                db.ref(`rooms/${currentRoomId}/players`).off();
+                db.ref(`rooms/${currentRoomId}/status`).off();
+                db.ref(`rooms/${currentRoomId}/moves`).off();
+                
+                // Determine if we should delete room or just remove player
+                // Simple: Just reload page to reset state safely
+                location.reload(); 
+            }
+        }
+
+    </script>
+</body>
+</html>
